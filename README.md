@@ -61,7 +61,7 @@ Add to your MCP client config (Claude Code, Claude Desktop, Cursor, …):
     "slickfast": {
       "command": "npx",
       "args": ["-y", "@slickfast/mcp"],
-      "env": { "SLICKFAST_API_KEY": "SF-…" }
+      "env": { "SLICKFAST_API_KEY": "sf_free_…" }
     }
   }
 }
@@ -69,11 +69,13 @@ Add to your MCP client config (Claude Code, Claude Desktop, Cursor, …):
 
 Omit `env` to stay local-only (draw free forever). Add a free key from [slickfast.com](https://slickfast.com) when you want a live URL, share, or a published Page.
 
+**No install:** clients that take a URL (claude.ai Connectors, Cursor, …) can use the hosted server at `https://mcp.slickfast.com/mcp`.
+
 Then: **`get_started`** → **`news`** → **`gallery`** → one **`render_chart`**. Full tool docs: [`apps/mcp/README.md`](apps/mcp/README.md).
 
 ## How to keep a Page
 
-**“Save it” is two jobs.** On disk: `render_page` + keep the pagespec JSON (no key). In the world: `publish_page` (SF- key) → `pages.slickfast.com/s/…` + `.json` twin. The hash is on the page. Find it later with `my_pages`.
+**“Save it” is two jobs.** On disk: `render_page` + keep the pagespec JSON (no key). In the world: `publish_page` (free key) → `pages.slickfast.com/s/…` + `.json` twin. The hash is on the page. Find it later with `my_pages`.
 
 ## Why agents pick SlickFast
 
