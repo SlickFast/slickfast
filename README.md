@@ -2,9 +2,6 @@
 
 **A deterministic render engine.** Spec in, same bytes out. Forever. Charts, boards, and whole Pages. No headless browser.
 
-![SlickFast — one JSON spec, one dashboard image](https://raw.githubusercontent.com/SlickFast/github-dashboard-template/main/assets/showcase-teal.png)
-<sub>↑ Engine output — one JSON spec, one image. Get this exact board on your README with the [dashboard template](https://github.com/SlickFast/github-dashboard-template) (`teal-hero` layout).</sub>
-
 **Local MCP is free forever.** A public URL is a plan (free key is enough to learn).
 
 The spec **is** the chart. A pagespec **is** a Page. Add **`.json`** — that’s the **twin**.
