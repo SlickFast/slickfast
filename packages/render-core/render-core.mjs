@@ -1650,13 +1650,31 @@ export function renderWaffle(spec) {
   while (colors.length < 100) colors.push(trackCol);
   colors.length = 100;
 
-  const PAD = 24, CELL = 26, GAP = 4;
+  const PAD = 24;
   const topY = title ? 54 : 24;
-  const gridSize = 10 * CELL + 9 * GAP;
-  const gridX = PAD, gridY = topY;
-  const legendX = gridX + gridSize + 28;
   const W = spec.width || 600;
+  // 2026-11-20 fit-to-box: the grid used a fixed
+  // 26px cell, so in a smaller box (a dashboard tile) it ran out the bottom and the legend
+  // ran off the right edge. When a size is GIVEN and the natural grid + legend don't fit,
+  // shrink the grid (cell, gap, corner) by one factor fitK. Anything that fits today keeps
+  // fitK = 1 and draws the original bytes.
+  const NAT = 10 * 26 + 9 * 4;
+  const legendW = parts.length
+    ? 20 + Math.max(0, ...parts.map((pt, i) => ((pt.label || '') + '  ' + fmt(vals[i])).length * fs * 0.6))
+    : 0;
+  let fitK = 1;
+  if (spec.width != null || spec.height != null) {
+    const roomH = spec.height != null ? spec.height - topY - 16 : NAT;
+    const roomW = W - PAD - 28 - legendW - PAD;
+    const room = Math.min(roomH, roomW);
+    if (room < NAT) fitK = Math.max(60, room) / NAT;
+  }
+  const CELL = fitK === 1 ? 26 : r(26 * fitK), GAP = fitK === 1 ? 4 : 4 * fitK, RX = fitK === 1 ? 4 : r(4 * fitK);
+  const gridSize = fitK === 1 ? NAT : 10 * CELL + 9 * GAP;
+  const gridX = PAD, gridY = topY;
+  const legendX = fitK === 1 ? gridX + gridSize + 28 : r(gridX + gridSize + 28);
   const H = spec.height || topY + gridSize + 16;
+  const legendStep = fitK === 1 ? 24 : Math.min(24, Math.max(14, (H - topY - 16) / Math.max(1, parts.length)));
 
   const p = [];
   p.push(svgOpen(W, H, font));
@@ -1666,10 +1684,10 @@ export function renderWaffle(spec) {
   for (let k = 0; k < 100; k++) {
     const row = Math.floor(k / 10), col = k % 10;
     const x = gridX + col * (CELL + GAP), y = gridY + row * (CELL + GAP);
-    p.push(`<rect x="${r(x)}" y="${r(y)}" width="${CELL}" height="${CELL}" rx="4" fill="${colors[k]}"/>`);
+    p.push(`<rect x="${r(x)}" y="${r(y)}" width="${CELL}" height="${CELL}" rx="${RX}" fill="${colors[k]}"/>`);
   }
   parts.forEach((pt, i) => {
-    const ly = topY + 6 + i * 24;
+    const ly = topY + 6 + i * legendStep;
     const c = pt.color || palette[i % palette.length];
     p.push(`<rect x="${legendX}" y="${r(ly)}" width="13" height="13" rx="3" fill="${c}"/>`);
     p.push(`<text x="${legendX + 20}" y="${r(ly + 11)}" font-size="${fs}"${wOpt(spec)} fill="${legendCol}">${esc((pt.label || '') + '  ' + fmt(vals[i]))}</text>`);
@@ -1765,8 +1783,18 @@ export function renderFunnel(spec) {
   const faint = isDark ? '#475569' : '#94a3b8';
   const u = spec.valueUnit ? ' ' + String(spec.valueUnit).trim() : '';
 
-  const PAD = 24, GAP = 6, BAND_H = 64;
+  const PAD = 24;
   const topY = title ? 54 : 24;
+  // 2026-11-20 fit-to-box: stages were a fixed
+  // 64px, so in a short box (a dashboard tile) the last stages ran out the bottom. When a
+  // height is GIVEN and the stages don't fit, shrink stage height + gap by one factor
+  // (floor 34px a stage, so its two text lines still fit). Fits today = original bytes.
+  const NAT_STACK = n * 64 + (n - 1) * 6;
+  let fitK = 1;
+  if (spec.height != null && spec.height < topY + NAT_STACK + 16) {
+    fitK = Math.max(34 / 64, (spec.height - topY - 16) / NAT_STACK);
+  }
+  const GAP = fitK === 1 ? 6 : 6 * fitK, BAND_H = fitK === 1 ? 64 : 64 * fitK;
   const W = spec.width || 600;
   const H = spec.height || topY + n * BAND_H + (n - 1) * GAP + 16;
   const plotW = W - PAD * 2;
