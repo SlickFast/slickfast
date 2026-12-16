@@ -24,6 +24,8 @@ export const SCI_TYPES = [
 export const SCI_TYPE_NAMES = SCI_TYPES.map((t) => t.type);
 
 export const POINT_CAP = 5000; // scatter/errorbar hard cap — fail loud, never truncate
+// Volcano is one gene per point; a whole transcriptome is ~20k–60k genes. Still fail loud above it.
+export const VOLCANO_POINT_CAP = 100000;
 
 const PALETTE_NAMES = [...new Set([...FLAT_PALETTES.map((p) => p.name), ...NESTED_THEMES.map((t) => t.name)])];
 
@@ -156,7 +158,9 @@ function drawRefLines(p, spec, ctx) {
 }
 
 // ── scatter / errorbar / lineplot ─────────────────────────────────────────────
-export function renderScatter(spec) {
+// opts is internal (volcano raises the cap); never read from the user's spec.
+export function renderScatter(spec, opts = {}) {
+  const pointCap = opts.pointCap || POINT_CAP;
   spec = applyPreset(spec);
   const isErrorbar = spec.type === 'errorbar';
   const lineOn = spec.line === true || spec.type === 'lineplot';
@@ -193,9 +197,9 @@ export function renderScatter(spec) {
     return { name, x, y, err, color: s.color, line: s.line, points: s.points };
   });
   if (!S.length || totalPts === 0) throw new Error('sci-core: scatter needs at least one series with points');
-  if (totalPts > POINT_CAP) {
-    throw new Error('sci-core: ' + fmt(totalPts) + ' points exceeds the ' + fmt(POINT_CAP) +
-      '-point cap — bin with histogram, or downsample before rendering.');
+  if (totalPts > pointCap) {
+    throw new Error('sci-core: ' + fmt(totalPts) + ' points exceeds the ' + fmt(pointCap) +
+      '-point cap — downsample or filter before rendering.');
   }
   // Log safety, point-level context (error bounds must stay positive too).
   for (const s of S) {
@@ -915,7 +919,7 @@ export function renderVolcano(spec) {
       { axis: 'x', value: -fcT, color: lineCol },
       ...(Array.isArray(spec.refLines) ? spec.refLines : []),
     ],
-  });
+  }, { pointCap: VOLCANO_POINT_CAP });
 }
 
 // Dispatch — mirror of render-core's renderSpec, for the sci types only.

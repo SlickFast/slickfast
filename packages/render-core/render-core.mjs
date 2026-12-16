@@ -860,7 +860,9 @@ export function renderKpi(spec) {
   const faint = isDark ? '#475569' : '#94a3b8';
 
   const label = spec.label || '';
-  const valueStr = (spec.valuePrefix || '') + fmt(spec.value) + (spec.valueUnit ? ' ' + String(spec.valueUnit).trim() : '');
+  // 2026-12-04: a prefix goes after the minus ("-$12.4", not "$-12.4"). No prefix or value ≥ 0 → same bytes.
+  const kpiNeg = !!spec.valuePrefix && (Number(spec.value) || 0) < 0;
+  const valueStr = (kpiNeg ? '-' : '') + (spec.valuePrefix || '') + fmt(kpiNeg ? -Number(spec.value) : spec.value) + (spec.valueUnit ? ' ' + String(spec.valueUnit).trim() : '');
 
   const hasDelta = spec.delta !== undefined && spec.delta !== null;
   const d = Number(spec.delta) || 0;
