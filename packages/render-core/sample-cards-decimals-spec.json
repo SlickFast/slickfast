@@ -1,0 +1,10 @@
+{
+  "type": "cards",
+  "title": "Plan prices",
+  "decimals": 2,
+  "cards": [
+    { "label": "Starter", "value": 1.5, "valuePrefix": "$" },
+    { "label": "Team", "value": 12, "valuePrefix": "$" },
+    { "label": "Growth", "value": 4.2, "valueUnit": "%", "decimals": 1, "delta": 0.8 }
+  ]
+}

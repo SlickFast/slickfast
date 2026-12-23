@@ -32,6 +32,12 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const svgOpen = (W, H, font) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="max-width:100%;height:auto" font-family="${esc(font)}">`;
 const r = (n) => Math.round(n * 100) / 100;                 // 2dp — keeps SVG clean & snapshots stable
 const fmt = (n) => (Number(n) || 0).toLocaleString('en-US'); // deterministic thousands separators
+// 2026-12-15: opt-in fixed decimals for the big single values (kpi / cards / callout): decimals:2 → "1.50",
+// not "1.5". JSON can't carry a trailing zero, so the spec has to say it. Not a whole number 0–6 → plain fmt()
+// (no `decimals` = same bytes as before). fmt() itself is untouched.
+const fmtD = (n, d) => (Number.isInteger(d) && d >= 0 && d <= 6)
+  ? (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })
+  : fmt(n);
 
 // Bottom-right house mark. One helper — do not restyle per type (law 8).
 // Default on (spec.watermark !== false). Local MCP + free API keep it; paid can turn it off.
@@ -862,7 +868,7 @@ export function renderKpi(spec) {
   const label = spec.label || '';
   // 2026-12-04: a prefix goes after the minus ("-$12.4", not "$-12.4"). No prefix or value ≥ 0 → same bytes.
   const kpiNeg = !!spec.valuePrefix && (Number(spec.value) || 0) < 0;
-  const valueStr = (kpiNeg ? '-' : '') + (spec.valuePrefix || '') + fmt(kpiNeg ? -Number(spec.value) : spec.value) + (spec.valueUnit ? ' ' + String(spec.valueUnit).trim() : '');
+  const valueStr = (kpiNeg ? '-' : '') + (spec.valuePrefix || '') + fmtD(kpiNeg ? -Number(spec.value) : spec.value, spec.decimals) + (spec.valueUnit ? ' ' + String(spec.valueUnit).trim() : '');
 
   const hasDelta = spec.delta !== undefined && spec.delta !== null;
   const d = Number(spec.delta) || 0;
@@ -1475,7 +1481,7 @@ export function renderCards(spec) {
     const contentX = r(x + cellW * 0.115);
     const labelFs = fs + 1;
     const valFs = Math.max(20, Math.round(cellH * 0.235));
-    const valueStr = (c.valuePrefix || '') + fmt(c.value) + (c.valueUnit ? ' ' + c.valueUnit : '');
+    const valueStr = (c.valuePrefix || '') + fmtD(c.value, c.decimals ?? spec.decimals) + (c.valueUnit ? ' ' + c.valueUnit : '');
 
     const cLabel = c.label || '';
     if (cLabel) p.push(`<text x="${contentX}" y="${r(y + cellH * 0.27)}" font-size="${labelFs}" ${wAttr(spec, 600)} fill="${labelCol}">${esc(cLabel)}</text>`);
@@ -2292,6 +2298,18 @@ export function renderTable(spec) {
   const colW = (W - PAD * 2) / nc;
   const isNum = (v) => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v)));
   const cellX = (ci, right) => right ? PAD + ci * colW + colW - 10 : PAD + ci * colW + 4;
+  // One alignment decision per column so headers and cells always line up (RULES-LEDGER).
+  const colRight = Array.from({ length: nc }, (_, ci) => {
+    if (ci === 0) return false;
+    let saw = false;
+    for (const row of rows) {
+      const v = Array.isArray(row) ? row[ci] : undefined;
+      if (v === undefined || v === null || v === '') continue;
+      saw = true;
+      if (!isNum(v)) return false;
+    }
+    return saw;
+  });
 
   const p = [];
   p.push(svgOpen(W, H, font));
@@ -2299,7 +2317,7 @@ export function renderTable(spec) {
   if (title) p.push(`<text x="${r(W / 2)}" y="33" text-anchor="middle" font-size="${fs + 5}" ${wAttr(spec, 700)} fill="${titleCol}">${esc(title)}</text>`);
 
   columns.forEach((c, ci) => {
-    const right = ci > 0;
+    const right = colRight[ci];
     p.push(`<text x="${r(cellX(ci, right))}" y="${r(topY + HEAD - 14)}" ${right ? 'text-anchor="end" ' : ''}font-size="${fs}" ${wAttr(spec, 700)} fill="${headCol}">${esc(c)}</text>`);
   });
   p.push(`<line x1="${PAD}" y1="${r(topY + HEAD)}" x2="${W - PAD}" y2="${r(topY + HEAD)}" stroke="${lineCol}" stroke-width="1"/>`);
@@ -2312,11 +2330,12 @@ export function renderTable(spec) {
       const v = cells[ci];
       if (v === undefined || v === null || v === '') continue;
       const num = ci > 0 && isNum(v);
+      const right = colRight[ci];
       const nv = Number(v);
       // Don't thousands-separate a year-like integer (a "2020" column shouldn't read "2,020").
       const yearLike = num && Number.isInteger(nv) && nv >= 1900 && nv <= 2100;
       const out = num ? (yearLike ? String(nv) : fmt(nv)) : String(v);
-      p.push(`<text x="${r(cellX(ci, num))}" y="${r(y + ROWH / 2 + 4)}" ${num ? 'text-anchor="end" ' : ''}font-size="${fs}"${wOpt(spec)} fill="${cellCol}">${esc(out)}</text>`);
+      p.push(`<text x="${r(cellX(ci, right))}" y="${r(y + ROWH / 2 + 4)}" ${right ? 'text-anchor="end" ' : ''}font-size="${fs}"${wOpt(spec)} fill="${cellCol}">${esc(out)}</text>`);
     }
   });
 
@@ -2573,7 +2592,7 @@ export function renderCallout(spec) {
 
   const PAD = 28, W = spec.width || 620, H = spec.height || 220;
   const topY = title ? 50 : 20;
-  const valueStr = (spec.valuePrefix || '') + (spec.value != null ? fmt(spec.value) : '') + (spec.valueUnit || '');
+  const valueStr = (spec.valuePrefix || '') + (spec.value != null ? fmtD(spec.value, spec.decimals) : '') + (spec.valueUnit || '');
   const hasValue = valueStr !== '';
   const caption = spec.caption != null ? String(spec.caption) : '';
   const note = spec.note != null ? String(spec.note) : '';

@@ -220,6 +220,7 @@ Default size `340 × 180`. A card: label + big value + colored delta pill + pale
 | `label` | string | `""` | the metric name (top) |
 | `value` | number | — | the big number |
 | `valuePrefix` | string | `""` | e.g. `"$"` before the value |
+| `decimals` | number | none | Opt-in fixed decimals for the value: `2` prints `"$1.50"`, not `"$1.5"` (JSON drops trailing zeros, so money needs this). Whole number 0–6; leave it out and the tile is byte-identical. |
 | `delta` | number | none | the change; renders a pill — ▲ if positive, ▼ if negative |
 | `deltaUnit` | string | `"%"` | unit on the delta |
 | `deltaGoodWhen` | string | `"up"` | which direction is GOOD (green). Set `"down"` for lower-is-better metrics (churn, latency, cost) — the arrow still shows real direction, only the color flips |
@@ -239,7 +240,8 @@ are more than 4 cards. Size auto-fits the grid unless you set `width`/`height`.
 
 | field | type | default | does |
 |---|---|---|---|
-| `cards` | array | — (required) | the tiles; each: `label`, `value`, `valuePrefix`, `valueUnit`, `delta`, `deltaUnit`, `deltaGoodWhen` (same meaning as `kpi`) |
+| `cards` | array | — (required) | the tiles; each: `label`, `value`, `valuePrefix`, `valueUnit`, `delta`, `deltaUnit`, `deltaGoodWhen`, `decimals` (same meaning as `kpi`) |
+| `decimals` | number | none | strip-wide default for every card's `decimals` (a card's own wins) |
 | `gridColumns` | number | min(cards, 4) | force the number of columns; cards wrap into rows |
 
 Minimal: `{ "type": "cards", "cards": [ { "label": "MRR", "value": 128400, "valuePrefix": "$", "delta": 12.4 }, { "label": "Active users", "value": 8210, "delta": 3.1 }, { "label": "Churn", "value": 2.4, "valueUnit": "%", "delta": 0.6, "deltaGoodWhen": "down" } ] }`
@@ -479,6 +481,7 @@ it, and an optional `note` pill on the right. The reports/social cousin of `kpi`
 | field | type | does |
 |---|---|---|
 | `value` | number | the hero number |
+| `decimals` | number | opt-in fixed decimals (as `kpi`): `2` → `"$1.50"` |
 | `caption` | string | the line under it |
 | `note` | string | optional annotation pill |
 

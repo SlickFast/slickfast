@@ -79,6 +79,8 @@ const SAMPLES = [
   { spec: 'sample-grouped-signed-spec.json', out: 'sample-grouped-signed.svg' },
   { spec: 'sample-lollipop-signed-spec.json', out: 'sample-lollipop-signed.svg' },
   { spec: 'sample-difference-signed-spec.json', out: 'sample-difference-signed.svg' },
+  // opt-in decimals (2026-12-15)
+  { spec: 'sample-cards-decimals-spec.json', out: 'sample-cards-decimals.svg' },
 ];
 
 const check = process.argv.includes('--check');
