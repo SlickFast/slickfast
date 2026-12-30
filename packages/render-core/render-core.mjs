@@ -2294,10 +2294,9 @@ export function renderTable(spec) {
   const PAD = 24, HEAD = 38, ROWH = 36;
   const topY = title ? 54 : 24;
   const W = spec.width || 680;
-  const H = spec.height || topY + HEAD + rows.length * ROWH + 16;
-  const colW = (W - PAD * 2) / nc;
+  const availW = W - PAD * 2;
+  const eqColW = availW / nc;
   const isNum = (v) => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v)));
-  const cellX = (ci, right) => right ? PAD + ci * colW + colW - 10 : PAD + ci * colW + 4;
   // One alignment decision per column so headers and cells always line up (RULES-LEDGER).
   const colRight = Array.from({ length: nc }, (_, ci) => {
     if (ci === 0) return false;
@@ -2311,32 +2310,154 @@ export function renderTable(spec) {
     return saw;
   });
 
+  // Pre-format all cells once so overflow detection and rendering agree.
+  const formattedRows = rows.map((row) => {
+    const cells = Array.isArray(row) ? row : [];
+    return Array.from({ length: nc }, (_, ci) => {
+      const v = cells[ci];
+      if (v === undefined || v === null || v === '') return '';
+      const num = ci > 0 && isNum(v);
+      const nv = Number(v);
+      // Don't thousands-separate a year-like integer (a "2020" column shouldn't read "2,020").
+      const yearLike = num && Number.isInteger(nv) && nv >= 1900 && nv <= 2100;
+      return num ? (yearLike ? String(nv) : fmt(nv)) : String(v);
+    });
+  });
+
+  const estW = (str, bold = false) => Math.ceil(String(str || '').length * fs * (bold ? 0.63 : 0.60));
+  const hasOverflow = columns.some((c) => estW(c, true) > eqColW - 14)
+    || formattedRows.some((row) => row.some((s) => s && estW(s, false) > eqColW - 14));
+
+  // Fast path: when every header and cell fits inside equal columns, preserve exact legacy bytes (0 golden drift).
+  if (!hasOverflow) {
+    const H = spec.height || topY + HEAD + rows.length * ROWH + 16;
+    const cellX = (ci, right) => right ? PAD + ci * eqColW + eqColW - 10 : PAD + ci * eqColW + 4;
+    const p = [];
+    p.push(svgOpen(W, H, font));
+    if (!transparent) p.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="${bg}"/>`);
+    if (title) p.push(`<text x="${r(W / 2)}" y="33" text-anchor="middle" font-size="${fs + 5}" ${wAttr(spec, 700)} fill="${titleCol}">${esc(title)}</text>`);
+
+    columns.forEach((c, ci) => {
+      const right = colRight[ci];
+      p.push(`<text x="${r(cellX(ci, right))}" y="${r(topY + HEAD - 14)}" ${right ? 'text-anchor="end" ' : ''}font-size="${fs}" ${wAttr(spec, 700)} fill="${headCol}">${esc(c)}</text>`);
+    });
+    p.push(`<line x1="${PAD}" y1="${r(topY + HEAD)}" x2="${W - PAD}" y2="${r(topY + HEAD)}" stroke="${lineCol}" stroke-width="1"/>`);
+
+    formattedRows.forEach((row, ri) => {
+      const y = topY + HEAD + ri * ROWH;
+      if (ri % 2 === 1) p.push(`<rect x="${PAD}" y="${r(y)}" width="${r(availW)}" height="${ROWH}" fill="${zebra}"/>`);
+      for (let ci = 0; ci < nc; ci++) {
+        const out = row[ci];
+        if (!out) continue;
+        const right = colRight[ci];
+        p.push(`<text x="${r(cellX(ci, right))}" y="${r(y + ROWH / 2 + 4)}" ${right ? 'text-anchor="end" ' : ''}font-size="${fs}"${wOpt(spec)} fill="${cellCol}">${esc(out)}</text>`);
+      }
+    });
+
+    if (watermark) p.push(watermarkEl(W, H));
+    p.push(`</svg>`);
+    return p.join('\n');
+  }
+
+  // Overflow path: content-weighted proportional columns + clean word-wrapping + dynamic row heights.
+  const want = Array.from({ length: nc }, (_, ci) => {
+    let maxW = estW(columns[ci] || '', true);
+    for (const row of formattedRows) {
+      const w = estW(row[ci], false);
+      if (w > maxW) maxW = w;
+    }
+    return Math.max(48, maxW + 18);
+  });
+  const minW = Math.min(84, availW / nc);
+  const weights = want.map((w) => Math.pow(w, 0.85));
+  const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+  let colWidths = weights.map((w) => Math.max(minW, (w / wSum) * availW));
+  const cwSum = colWidths.reduce((a, b) => a + b, 0) || 1;
+  colWidths = colWidths.map((w) => (w / cwSum) * availW);
+  const colX = [];
+  let cx = PAD;
+  for (let ci = 0; ci < nc; ci++) { colX.push(cx); cx += colWidths[ci]; }
+
+  const wrapCell = (str, maxPx, bold = false) => {
+    const s = String(str || '').trim();
+    if (!s) return [];
+    const usable = Math.max(24, maxPx - 14);
+    const maxChars = Math.max(4, Math.floor(usable / (fs * (bold ? 0.63 : 0.60))));
+    const words = s.split(/\s+/);
+    const lines = [];
+    let cur = '';
+    for (const word of words) {
+      if (!cur) {
+        if (word.length <= maxChars) cur = word;
+        else {
+          for (let k = 0; k < word.length; k += maxChars) lines.push(word.slice(k, k + maxChars));
+        }
+      } else if (cur.length + 1 + word.length <= maxChars) {
+        cur += ' ' + word;
+      } else {
+        lines.push(cur);
+        if (word.length <= maxChars) cur = word;
+        else {
+          cur = '';
+          for (let k = 0; k < word.length; k += maxChars) lines.push(word.slice(k, k + maxChars));
+        }
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+
+  const lineH = Math.round(fs * 1.32);
+  const headLines = columns.map((c, ci) => wrapCell(c, colWidths[ci], true));
+  const maxHeadLines = Math.max(1, ...headLines.map((ls) => ls.length));
+  const headH = Math.max(HEAD, maxHeadLines * lineH + 16);
+
+  const wrappedRows = formattedRows.map((row) => row.map((s, ci) => wrapCell(s, colWidths[ci], false)));
+  const rowHeights = wrappedRows.map((row) => {
+    const maxL = Math.max(1, ...row.map((ls) => ls.length));
+    return Math.max(ROWH, maxL * lineH + 16);
+  });
+  const totalRowsH = rowHeights.reduce((a, b) => a + b, 0);
+  const H = spec.height || topY + headH + totalRowsH + 16;
+
+  const cellX = (ci, right) => right ? colX[ci] + colWidths[ci] - 10 : colX[ci] + 4;
+  const emitLines = (lines, x, yStart, right, fill, bold) => {
+    if (!lines.length) return '';
+    const anchor = right ? 'text-anchor="end" ' : '';
+    const weight = bold ? ` ${wAttr(spec, 700)}` : wOpt(spec);
+    if (lines.length === 1) {
+      return `<text x="${r(x)}" y="${r(yStart)}" ${anchor}font-size="${fs}"${weight} fill="${fill}">${esc(lines[0])}</text>`;
+    }
+    const tspans = lines.map((ln, idx) => `<tspan x="${r(x)}" dy="${idx === 0 ? 0 : lineH}">${esc(ln)}</tspan>`).join('');
+    return `<text x="${r(x)}" y="${r(yStart)}" ${anchor}font-size="${fs}"${weight} fill="${fill}">${tspans}</text>`;
+  };
+
   const p = [];
   p.push(svgOpen(W, H, font));
   if (!transparent) p.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="${bg}"/>`);
   if (title) p.push(`<text x="${r(W / 2)}" y="33" text-anchor="middle" font-size="${fs + 5}" ${wAttr(spec, 700)} fill="${titleCol}">${esc(title)}</text>`);
 
-  columns.forEach((c, ci) => {
+  headLines.forEach((lines, ci) => {
     const right = colRight[ci];
-    p.push(`<text x="${r(cellX(ci, right))}" y="${r(topY + HEAD - 14)}" ${right ? 'text-anchor="end" ' : ''}font-size="${fs}" ${wAttr(spec, 700)} fill="${headCol}">${esc(c)}</text>`);
+    const blockH = (lines.length - 1) * lineH;
+    const y0 = topY + (headH - blockH) / 2 + 4;
+    p.push(emitLines(lines, cellX(ci, right), y0, right, headCol, true));
   });
-  p.push(`<line x1="${PAD}" y1="${r(topY + HEAD)}" x2="${W - PAD}" y2="${r(topY + HEAD)}" stroke="${lineCol}" stroke-width="1"/>`);
+  p.push(`<line x1="${PAD}" y1="${r(topY + headH)}" x2="${W - PAD}" y2="${r(topY + headH)}" stroke="${lineCol}" stroke-width="1"/>`);
 
-  rows.forEach((row, ri) => {
-    const y = topY + HEAD + ri * ROWH;
-    if (ri % 2 === 1) p.push(`<rect x="${PAD}" y="${r(y)}" width="${r(W - PAD * 2)}" height="${ROWH}" fill="${zebra}"/>`);
-    const cells = Array.isArray(row) ? row : [];
+  let yCur = topY + headH;
+  wrappedRows.forEach((row, ri) => {
+    const rh = rowHeights[ri];
+    if (ri % 2 === 1) p.push(`<rect x="${PAD}" y="${r(yCur)}" width="${r(availW)}" height="${r(rh)}" fill="${zebra}"/>`);
     for (let ci = 0; ci < nc; ci++) {
-      const v = cells[ci];
-      if (v === undefined || v === null || v === '') continue;
-      const num = ci > 0 && isNum(v);
+      const lines = row[ci];
+      if (!lines.length) continue;
       const right = colRight[ci];
-      const nv = Number(v);
-      // Don't thousands-separate a year-like integer (a "2020" column shouldn't read "2,020").
-      const yearLike = num && Number.isInteger(nv) && nv >= 1900 && nv <= 2100;
-      const out = num ? (yearLike ? String(nv) : fmt(nv)) : String(v);
-      p.push(`<text x="${r(cellX(ci, right))}" y="${r(y + ROWH / 2 + 4)}" ${right ? 'text-anchor="end" ' : ''}font-size="${fs}"${wOpt(spec)} fill="${cellCol}">${esc(out)}</text>`);
+      const blockH = (lines.length - 1) * lineH;
+      const y0 = yCur + (rh - blockH) / 2 + 4;
+      p.push(emitLines(lines, cellX(ci, right), y0, right, cellCol, false));
     }
+    yCur += rh;
   });
 
   if (watermark) p.push(watermarkEl(W, H));
