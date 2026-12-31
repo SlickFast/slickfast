@@ -2245,9 +2245,79 @@ export function renderSteps(spec) {
   const PAD = 52, R = 22;
   const topY = title ? 54 : 24;
   const W = spec.width || 720;
-  const H = spec.height || topY + 150;
   const cy = topY + 36 + R;
-  const xOf = (i) => n === 1 ? W / 2 : (PAD + R) + i * ((W - 2 * (PAD + R)) / (n - 1));
+  const eqXOf = (i) => n === 1 ? W / 2 : (PAD + R) + i * ((W - 2 * (PAD + R)) / (n - 1));
+  const estLabelW = (s, size, bold = false) => Math.ceil(String(s || '').length * size * (bold ? 0.63 : 0.60));
+  const stepGap = n === 1 ? W - 24 : (W - 2 * (PAD + R)) / (n - 1);
+  const edgeBudget = 2 * (PAD + R - 12); // max centered text width at first/last node before clipping canvas edges
+  const maxFitW = Math.min(edgeBudget, stepGap - 14);
+  const hasOverflow = steps.some((st) =>
+    estLabelW(st.label || '', fs + 1, true) > maxFitW
+    || (st.description && estLabelW(st.description, fs - 1, false) > maxFitW)
+  );
+
+  // Fast path: when all step labels/descriptions fit cleanly inside edge & neighbor bounds, preserve exact legacy bytes (0 golden drift).
+  if (!hasOverflow) {
+    const H = spec.height || topY + 150;
+    const p = [];
+    p.push(svgOpen(W, H, font));
+    if (!transparent) p.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="${bg}"/>`);
+    if (title) p.push(`<text x="${r(W / 2)}" y="33" text-anchor="middle" font-size="${fs + 5}" ${wAttr(spec, 700)} fill="${titleCol}">${esc(title)}</text>`);
+
+    for (let i = 0; i < n - 1; i++) p.push(connectorLine(eqXOf(i) + R + 6, eqXOf(i + 1) - R - 6, cy, connCol));
+
+    steps.forEach((st, i) => {
+      const x = eqXOf(i), fill = st.color || palette[i % palette.length], tc = spec.textColor || contrastColor(fill);
+      p.push(`<circle cx="${r(x)}" cy="${r(cy)}" r="${R}" fill="${fill}"/>`);
+      p.push(`<text x="${r(x)}" y="${r(cy + 5)}" text-anchor="middle" font-size="${fs + 3}" ${wAttr(spec, 800)} fill="${tc}">${i + 1}</text>`);
+      p.push(`<text x="${r(x)}" y="${r(cy + R + 24)}" text-anchor="middle" font-size="${fs + 1}" ${wAttr(spec, 700)} fill="${labelCol}">${esc(st.label || '')}</text>`);
+      if (st.description) p.push(`<text x="${r(x)}" y="${r(cy + R + 42)}" text-anchor="middle" font-size="${fs - 1}"${wOpt(spec)} fill="${descCol}">${esc(st.description)}</text>`);
+    });
+
+    if (watermark) p.push(watermarkEl(W, H));
+    p.push(`</svg>`);
+    return p.join('\n');
+  }
+
+  // Overflow path: center each node inside an equal column and word-wrap labels/descriptions into stacked centered lines.
+  const colW = (W - 24) / n;
+  const xOf = (i) => 12 + colW * (i + 0.5);
+  const wrapStep = (str, size, bold = false) => {
+    const s = String(str || '').trim();
+    if (!s) return [];
+    const usable = Math.max(40, colW - 18);
+    const maxChars = Math.max(5, Math.floor(usable / (size * (bold ? 0.63 : 0.60))));
+    const words = s.split(/\s+/);
+    const lines = [];
+    let cur = '';
+    for (const word of words) {
+      if (!cur) {
+        if (word.length <= maxChars) cur = word;
+        else { for (let k = 0; k < word.length; k += maxChars) lines.push(word.slice(k, k + maxChars)); }
+      } else if (cur.length + 1 + word.length <= maxChars) {
+        cur += ' ' + word;
+      } else {
+        lines.push(cur);
+        if (word.length <= maxChars) cur = word;
+        else { cur = ''; for (let k = 0; k < word.length; k += maxChars) lines.push(word.slice(k, k + maxChars)); }
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+
+  const lblLH = Math.round((fs + 1) * 1.32);
+  const descLH = Math.round((fs - 1) * 1.32);
+  const wrapped = steps.map((st) => ({
+    st,
+    lbl: wrapStep(st.label || '', fs + 1, true),
+    desc: st.description ? wrapStep(st.description, fs - 1, false) : [],
+  }));
+  const maxTextBottom = Math.max(...wrapped.map(({ lbl, desc }) => {
+    const lblEnd = cy + R + 24 + Math.max(0, lbl.length - 1) * lblLH;
+    return desc.length ? lblEnd + 18 + (desc.length - 1) * descLH : lblEnd;
+  }), cy + R + 24);
+  const H = spec.height || Math.max(topY + 150, Math.ceil(maxTextBottom + 28));
 
   const p = [];
   p.push(svgOpen(W, H, font));
@@ -2256,12 +2326,26 @@ export function renderSteps(spec) {
 
   for (let i = 0; i < n - 1; i++) p.push(connectorLine(xOf(i) + R + 6, xOf(i + 1) - R - 6, cy, connCol));
 
-  steps.forEach((st, i) => {
+  wrapped.forEach(({ st, lbl, desc }, i) => {
     const x = xOf(i), fill = st.color || palette[i % palette.length], tc = spec.textColor || contrastColor(fill);
     p.push(`<circle cx="${r(x)}" cy="${r(cy)}" r="${R}" fill="${fill}"/>`);
     p.push(`<text x="${r(x)}" y="${r(cy + 5)}" text-anchor="middle" font-size="${fs + 3}" ${wAttr(spec, 800)} fill="${tc}">${i + 1}</text>`);
-    p.push(`<text x="${r(x)}" y="${r(cy + R + 24)}" text-anchor="middle" font-size="${fs + 1}" ${wAttr(spec, 700)} fill="${labelCol}">${esc(st.label || '')}</text>`);
-    if (st.description) p.push(`<text x="${r(x)}" y="${r(cy + R + 42)}" text-anchor="middle" font-size="${fs - 1}"${wOpt(spec)} fill="${descCol}">${esc(st.description)}</text>`);
+    const yLbl = cy + R + 24;
+    if (lbl.length === 1) {
+      p.push(`<text x="${r(x)}" y="${r(yLbl)}" text-anchor="middle" font-size="${fs + 1}" ${wAttr(spec, 700)} fill="${labelCol}">${esc(lbl[0])}</text>`);
+    } else if (lbl.length > 1) {
+      const ts = lbl.map((ln, idx) => `<tspan x="${r(x)}" dy="${idx === 0 ? 0 : lblLH}">${esc(ln)}</tspan>`).join('');
+      p.push(`<text x="${r(x)}" y="${r(yLbl)}" text-anchor="middle" font-size="${fs + 1}" ${wAttr(spec, 700)} fill="${labelCol}">${ts}</text>`);
+    }
+    if (desc.length) {
+      const yDesc = yLbl + Math.max(0, lbl.length - 1) * lblLH + 18;
+      if (desc.length === 1) {
+        p.push(`<text x="${r(x)}" y="${r(yDesc)}" text-anchor="middle" font-size="${fs - 1}"${wOpt(spec)} fill="${descCol}">${esc(desc[0])}</text>`);
+      } else {
+        const ts = desc.map((ln, idx) => `<tspan x="${r(x)}" dy="${idx === 0 ? 0 : descLH}">${esc(ln)}</tspan>`).join('');
+        p.push(`<text x="${r(x)}" y="${r(yDesc)}" text-anchor="middle" font-size="${fs - 1}"${wOpt(spec)} fill="${descCol}">${ts}</text>`);
+      }
+    }
   });
 
   if (watermark) p.push(watermarkEl(W, H));
